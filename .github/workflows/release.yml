@@ -8,6 +8,10 @@ on:
       tag:
         description: 已存在的 tag（如 v0.1.0）
         required: true
+      gh_only:
+        description: 只补发 GitHub Packages（npm 版本已存在时）
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -59,11 +63,11 @@ jobs:
           fi
 
       - name: 发布到 npmjs
-        if: steps.published.outputs.value != 'true'
+        if: steps.published.outputs.value != 'true' && inputs.gh_only != true
         run: npm publish --access public
 
       - name: 发布到 GitHub Packages
-        if: steps.published.outputs.value != 'true'
+        if: steps.published.outputs.value != 'true' || inputs.gh_only == true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
