@@ -1,0 +1,50 @@
+{
+  "name": "koishi-plugin-adapter-pymchat",
+  "version": "0.1.0",
+  "description": "PymChat（chat.yxinoo.cn）Koishi 适配器与全端点命令",
+  "main": "lib/index.js",
+  "typings": "lib/index.d.ts",
+  "files": [
+    "lib"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "pretest": "npm run build",
+    "prepack": "npm run build",
+    "test": "node test/local.cjs"
+  },
+  "keywords": [
+    "koishi",
+    "plugin",
+    "adapter",
+    "pymchat",
+    "chatbot",
+    "叹号"
+  ],
+  "author": "叹号大帝",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thTag/koishi-plugin-adapter-pymchat.git"
+  },
+  "homepage": "https://github.com/thTag/koishi-plugin-adapter-pymchat#readme",
+  "bugs": {
+    "url": "https://github.com/thTag/koishi-plugin-adapter-pymchat/issues"
+  },
+  "peerDependencies": {
+    "koishi": "^4.17.0"
+  },
+  "koishi": {
+    "description": {
+      "zh": "对接 PymChat（chat.yxinoo.cn）平台的 Koishi 适配器，支持私聊/公共频道/群聊收发与全端点命令",
+      "en": "Koishi adapter for PymChat (chat.yxinoo.cn) with full endpoint commands"
+    }
+  },
+  "devDependencies": {
+    "@koishijs/plugin-mock": "^2.6.6",
+    "@types/node": "^26.6.6",
+    "koishi": "^4.18.11",
+    "typescript": "^7.0.2"
+  }
+}
