@@ -1,6 +1,6 @@
 {
   "name": "koishi-plugin-adapter-pymchat",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "PymChat（chat.yxinoo.cn）Koishi 适配器与全端点命令",
   "main": "lib/index.js",
   "typings": "lib/index.d.ts",
