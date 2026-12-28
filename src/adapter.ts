@@ -98,6 +98,10 @@ export class PymchatBot extends Bot<any, Config> {
     this.selfId = config.selfId || ''
     this.userId = this.selfId
     ctx.plugin(PymchatAdapter, this)
+    ctx.on('dispose', () => {
+      this.stopLoops()
+      this.clearRetry()
+    })
   }
 
   private debug(format: string, ...args: any[]) {
@@ -197,11 +201,13 @@ export class PymchatBot extends Bot<any, Config> {
 
   scheduleRetry() {
     if (this.retryTimer || this.isActive) return
+    if (!this.ctx.lifecycle.isActive) return
     this.retryDelay = this.retryDelay ? Math.min(this.retryDelay * 2, 300000) : 10000
     this.retryAttempt += 1
     this.debug('调度第 %d 次重连：%dms 后', this.retryAttempt, this.retryDelay)
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined
+      if (!this.ctx.lifecycle.isActive) return
       this.debug('开始第 %d 次重连', this.retryAttempt)
       if (this.status === Universal.Status.OFFLINE) this.start()
     }, this.retryDelay)
@@ -491,8 +497,11 @@ export class PymchatAdapter extends Adapter<any, PymchatBot> {
     try {
       await bot.begin()
     } catch (error: any) {
-      bot.logger.warn('连接 PymChat 失败：%s', error && error.message ? error.message : String(error))
-      if (bot.config.debug) bot.logger.info('[debug] 连接错误详情：\n%s', describeError(error))
+      const alive = bot.ctx.lifecycle.isActive
+      if (alive) {
+        bot.logger.warn('连接 PymChat 失败：%s', error && error.message ? error.message : String(error))
+        if (bot.config.debug) bot.logger.info('[debug] 连接错误详情：\n%s', describeError(error))
+      }
       bot.offline(error instanceof Error ? error : new Error(String(error)))
       bot.scheduleRetry()
     }

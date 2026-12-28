@@ -501,7 +501,11 @@ async function main() {
   await waitFor(() => callsTo('POST', '/auth/login').length >= 1, '密码错误也发起登录')
   const badBot = app4.bots.find((item) => item.platform === 'pymchat')
   assert.ok(badBot && !badBot.isActive, '登录失败不应在线')
+  await waitFor(() => !!badBot.retryTimer, '离线后应安排重连定时器')
   await app4.stop()
+  assert.strictEqual(badBot.retryTimer, undefined, '卸载后应清除重连定时器，避免在失活上下文上重试')
+  badBot.scheduleRetry()
+  assert.strictEqual(badBot.retryTimer, undefined, '失活上下文不应再安排重连')
 
   // 15. debug 开关：请求体脱敏、错误 cause；关闭时不输出
   const logs = []
