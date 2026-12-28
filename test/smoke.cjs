@@ -16,7 +16,7 @@ async function main() {
   const app = new App()
   app.plugin(httpPlugin)
   await app.start()
-  const api = new PymchatApi(app, { apiBase, username, password, token: '', waitSeconds: 0, pollInterval: 1000, enablePublic: false, enableGroups: true, skipHistory: true, selfId: '', commandAuthority: 1 })
+  const api = new PymchatApi(app, { apiBase, username, password, token: '', waitSeconds: 0, pollInterval: 1000, enablePublic: false, enableGroups: true, skipHistory: true, selfId: '', commandAuthority: 1, debug: false })
 
   const login = await api.login()
   console.log('login: user=%s id=%s token=%s...', login.user.username, login.user.id, login.token.slice(0, 6))

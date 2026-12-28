@@ -10,6 +10,7 @@ export interface Config {
   skipHistory: boolean
   selfId: string
   commandAuthority: number
+  debug: boolean
 }
 
 export interface PymUser {

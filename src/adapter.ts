@@ -1,6 +1,6 @@
 import { Adapter, Bot, Context, h, Universal } from 'koishi'
 import type { Config, PymGroupMessage, PymMessage } from './types'
-import { PymchatApi } from './api'
+import { PymchatApi, describeError } from './api'
 
 export const PLATFORM = 'pymchat'
 export const PUBLIC_CHANNEL = 'public'
@@ -90,6 +90,7 @@ export class PymchatBot extends Bot<any, Config> {
   private seen = new Set<string>()
   private retryTimer?: ReturnType<typeof setTimeout>
   private retryDelay = 0
+  private retryAttempt = 0
 
   constructor(ctx: Context, config: Config) {
     super(ctx, config, PLATFORM)
@@ -97,6 +98,10 @@ export class PymchatBot extends Bot<any, Config> {
     this.selfId = config.selfId || ''
     this.userId = this.selfId
     ctx.plugin(PymchatAdapter, this)
+  }
+
+  private debug(format: string, ...args: any[]) {
+    if (this.config.debug) this.logger.info('[debug] ' + format, ...args)
   }
 
   private get waitSeconds() {
@@ -112,6 +117,7 @@ export class PymchatBot extends Bot<any, Config> {
   }
 
   async begin() {
+    this.debug('开始连接：apiBase=%s selfId=%s waitSeconds=%d pollInterval=%d enablePublic=%s enableGroups=%s skipHistory=%s', this.api.base, this.config.selfId || '(自动)', this.waitSeconds, this.minInterval, this.config.enablePublic, this.config.enableGroups, this.config.skipHistory)
     const me = await this.api.me()
     this.api.user = me
     if (!this.api.currentToken) this.api.setToken(me.api_key, me.expires_at)
@@ -124,10 +130,12 @@ export class PymchatBot extends Bot<any, Config> {
     }
     this.running = true
     this.retryDelay = 0
+    this.retryAttempt = 0
     this.privateSince = null
     this.publicSince = null
     this.groupCursors.clear()
     this.seen.clear()
+    this.debug('账号就绪：%s（%s）', me.username, me.id)
 
     if (this.config.skipHistory) {
       const latestPrivate = await this.api.messages({ scope: 'private', limit: 1 })
@@ -136,11 +144,13 @@ export class PymchatBot extends Bot<any, Config> {
         const latestPublic = await this.api.messages({ scope: 'public', limit: 1 })
         this.publicSince = (latestPublic.messages && latestPublic.messages[0] && latestPublic.messages[0].id) || null
       }
+      this.debug('已跳过历史：privateSince=%s publicSince=%s', this.privateSince || '(无)', this.publicSince || '(无)')
     }
 
     this.online()
     this.logger.info('已登录 %s（%s）', me.username, me.id)
     this.startLoops()
+    this.debug('轮询已启动：私聊/通知%s', this.config.enablePublic ? '/公共频道' : '')
   }
 
   private startLoops() {
@@ -159,6 +169,7 @@ export class PymchatBot extends Bot<any, Config> {
       } catch (error: any) {
         if (signal.aborted) break
         this.logger.warn('%s轮询出错：%s', label, error && error.message ? error.message : String(error))
+        this.debug('%s轮询错误详情：\n%s', label, describeError(error))
         await sleep(Math.max(this.minInterval, 3000), signal)
         continue
       }
@@ -187,8 +198,11 @@ export class PymchatBot extends Bot<any, Config> {
   scheduleRetry() {
     if (this.retryTimer || this.isActive) return
     this.retryDelay = this.retryDelay ? Math.min(this.retryDelay * 2, 300000) : 10000
+    this.retryAttempt += 1
+    this.debug('调度第 %d 次重连：%dms 后', this.retryAttempt, this.retryDelay)
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined
+      this.debug('开始第 %d 次重连', this.retryAttempt)
       if (this.status === Universal.Status.OFFLINE) this.start()
     }, this.retryDelay)
   }
@@ -254,6 +268,7 @@ export class PymchatBot extends Bot<any, Config> {
       if (!item.friend_id) continue
       await this.api.markRead({ scope: 'private', friend_id: item.friend_id }).catch((error) => {
         this.logger.warn('标记私聊已读失败（%s）：%s', item.friend_id, error && error.message ? error.message : String(error))
+        this.debug('标记私聊已读失败详情：\n%s', describeError(error))
       })
     }
     for (const item of data.group || []) {
@@ -264,6 +279,7 @@ export class PymchatBot extends Bot<any, Config> {
       }
       await this.api.markRead({ scope: 'group', group_id: item.group_id }).catch((error) => {
         this.logger.warn('标记群已读失败（%s）：%s', item.group_id, error && error.message ? error.message : String(error))
+        this.debug('标记群已读失败详情：\n%s', describeError(error))
       })
     }
     return got
@@ -476,6 +492,7 @@ export class PymchatAdapter extends Adapter<any, PymchatBot> {
       await bot.begin()
     } catch (error: any) {
       bot.logger.warn('连接 PymChat 失败：%s', error && error.message ? error.message : String(error))
+      if (bot.config.debug) bot.logger.info('[debug] 连接错误详情：\n%s', describeError(error))
       bot.offline(error instanceof Error ? error : new Error(String(error)))
       bot.scheduleRetry()
     }

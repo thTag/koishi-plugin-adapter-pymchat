@@ -35,6 +35,7 @@ plugins:
     enableGroups: true
     skipHistory: true
     commandAuthority: 1
+    debug: false
 ```
 
 ## 配置项
@@ -52,8 +53,11 @@ plugins:
 | `skipHistory` | boolean | `true` | 启动时跳过历史私聊/公共消息 |
 | `selfId` | string | `''` | 强制指定机器人 user id（一般留空） |
 | `commandAuthority` | number | `1` | `pymchat` 指令所需权限等级（0–4） |
+| `debug` | boolean | `false` | 开启详细调试日志（API 请求/响应、连接与重试、错误原因） |
 
 > 填了 `username`/`password` 时会自动登录并刷新 token；token 只保存在内存，不写入文件。
+>
+> `debug: true` 时会输出带 `[debug]` 前缀的详细日志；请求和响应中的 `password`、`token`、`api_key` 会自动脱敏。日志以 `info` 级别输出，无需调整 Koishi 日志级别。
 
 ## 频道 ID 约定
 

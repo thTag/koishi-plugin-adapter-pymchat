@@ -24,6 +24,7 @@ export const Config: Schema<PymchatConfig> = Schema.object({
   skipHistory: Schema.boolean().description('启动时跳过历史消息').default(true),
   selfId: Schema.string().description('强制指定机器人 user id（一般留空）').default(''),
   commandAuthority: Schema.natural().max(4).description('指令所需权限等级').default(1),
+  debug: Schema.boolean().description('开启详细调试日志（打印 API 请求/响应与错误原因）').default(false),
 }) as Schema<PymchatConfig>
 
 export function apply(ctx: Context, config: PymchatConfig) {

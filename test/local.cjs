@@ -300,6 +300,7 @@ function baseConfig(overrides = {}) {
     skipHistory: true,
     selfId: '',
     commandAuthority: 1,
+    debug: false,
   }, overrides)
 }
 
@@ -501,6 +502,37 @@ async function main() {
   const badBot = app4.bots.find((item) => item.platform === 'pymchat')
   assert.ok(badBot && !badBot.isActive, '登录失败不应在线')
   await app4.stop()
+
+  // 15. debug 开关：请求体脱敏、错误 cause；关闭时不输出
+  const logs = []
+  const failingHttp = async () => {
+    const cause = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:1'), {
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 1,
+    })
+    throw new Error('fetch http://127.0.0.1:1/auth/login failed', { cause })
+  }
+  const debugApi = new plugin.PymchatApi({
+    http: failingHttp,
+    logger: () => ({ info: (...args) => logs.push(args.join(' ')) }),
+  }, baseConfig({ debug: true }))
+  await debugApi.login().catch(() => {})
+  const debugText = logs.join('\n')
+  assert.ok(debugText.includes('[debug] ->') && debugText.includes('POST ' + server.base + '/auth/login'), 'debug 开启应记录请求')
+  assert.ok(debugText.includes('password":"***"'), '请求密码应脱敏')
+  assert.ok(debugText.includes('auth=no'), '登录请求应标记 auth=no')
+  assert.ok(debugText.includes('ECONNREFUSED'), '应记录底层错误 code')
+  assert.ok(debugText.includes('cause:'), '应展开错误 cause')
+
+  const offLogs = []
+  const offApi = new plugin.PymchatApi({
+    http: failingHttp,
+    logger: () => ({ info: (...args) => offLogs.push(args.join(' ')) }),
+  }, baseConfig({ debug: false }))
+  await offApi.login().catch(() => {})
+  assert.strictEqual(offLogs.length, 0, 'debug 关闭不应输出详细日志')
 
   server.close()
   server.closeAllConnections()

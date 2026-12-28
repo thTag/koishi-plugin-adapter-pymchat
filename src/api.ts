@@ -9,12 +9,14 @@ import type {
 export class PymchatError extends Error {
   code?: number
   path?: string
+  cause?: unknown
 
-  constructor(message: string, code?: number, path?: string) {
+  constructor(message: string, code?: number, path?: string, cause?: unknown) {
     super(message)
     this.name = 'PymchatError'
     this.code = code
     this.path = path
+    this.cause = cause
   }
 }
 
@@ -27,14 +29,77 @@ export interface RequestOptions {
   signal?: AbortSignal
 }
 
+const SENSITIVE_KEYS = new Set(['password', 'token', 'api_key', 'authorization', 'cookie'])
+
+function redactSensitive(value: any): any {
+  if (Array.isArray(value)) return value.map(redactSensitive)
+  if (value && typeof value === 'object') {
+    const result: Record<string, any> = {}
+    for (const [key, item] of Object.entries(value)) {
+      result[key] = SENSITIVE_KEYS.has(key.toLowerCase()) ? '***' : redactSensitive(item)
+    }
+    return result
+  }
+  return value
+}
+
+function stringifyForLog(value: any, maxLength = 4000): string {
+  if (value === undefined) return 'undefined'
+  let text: string
+  if (typeof value === 'string') {
+    text = value
+  } else {
+    try {
+      const json = JSON.stringify(redactSensitive(value))
+      text = json === undefined ? String(value) : json
+    } catch (error) {
+      text = String(value)
+    }
+  }
+  if (text.length > maxLength) text = text.slice(0, maxLength) + '…(truncated, ' + text.length + ' chars)'
+  return text
+}
+
+export function describeError(error: any, depth = 0): string {
+  if (error === null || error === undefined) return String(error)
+  if (typeof error !== 'object') return String(error)
+  const indent = '  '.repeat(depth)
+  const lines: string[] = []
+  const name = error.name || 'Error'
+  lines.push(indent + (error.message ? name + ': ' + error.message : name))
+  const meta = ['code', 'errno', 'syscall', 'address', 'port', 'hostname']
+    .filter((key) => error[key] !== undefined)
+    .map((key) => key + '=' + error[key])
+  if (meta.length) lines.push(indent + '  ' + meta.join(' '))
+  if (typeof error.stack === 'string') {
+    for (const frame of error.stack.split(/\r?\n/).slice(1)) {
+      if (frame.trim()) lines.push(indent + '  ' + frame.trim())
+    }
+  }
+  if (Array.isArray(error.errors) && depth < 5) {
+    for (const item of error.errors) lines.push(describeError(item, depth + 1))
+  }
+  if (error.cause !== undefined && depth < 5) {
+    lines.push(indent + '  cause:')
+    lines.push(describeError(error.cause, depth + 1))
+  }
+  return lines.join('\n')
+}
+
 export class PymchatApi {
   expiresAt = 0
   user: PymUser | null = null
+  private logger: ReturnType<Context['logger']>
   private token: string | null
   private loginTask: Promise<string> | null = null
 
   constructor(private ctx: Context, private config: Config) {
+    this.logger = ctx.logger('pymchat')
     this.token = config.token ? config.token.trim() : null
+  }
+
+  private debug(format: string, ...args: any[]) {
+    if (this.config.debug) this.logger.info('[debug] ' + format, ...args)
   }
 
   get base() {
@@ -110,6 +175,13 @@ export class PymchatApi {
     }
     const wait = Number(params.wait || 0)
     const timeout = Math.max(30000, (wait + 10) * 1000)
+    const startedAt = Date.now()
+    if (this.config.debug) {
+      const query = Object.keys(params).length ? ' query=' + stringifyForLog(params) : ''
+      const body = options.body ? ' body=' + stringifyForLog(options.body) : ''
+      const auth = options.auth === false ? 'auth=no' : 'auth=Bearer ***'
+      this.debug('-> %s %s%s%s (timeout=%dms, %s)', method, this.base + path, query, body, timeout, auth)
+    }
     let response
     try {
       response = await this.ctx.http(this.base + path, {
@@ -122,17 +194,26 @@ export class PymchatApi {
         validateStatus: () => true,
       })
     } catch (error: any) {
-      if (options.signal && options.signal.aborted) throw new PymchatError('请求已取消', undefined, path)
-      throw new PymchatError('请求 ' + method + ' ' + path + ' 失败：' + (error && error.message ? error.message : String(error)), undefined, path)
+      const canceled = !!(options.signal && options.signal.aborted)
+      if (this.config.debug) {
+        this.debug('!! %s %s %s in %dms\n%s', method, path, canceled ? 'canceled' : 'failed', Date.now() - startedAt, describeError(error))
+      }
+      if (canceled) throw new PymchatError('请求已取消', undefined, path, error)
+      throw new PymchatError('请求 ' + method + ' ' + path + ' 失败：' + (error && error.message ? error.message : String(error)), undefined, path, error)
     }
     const body: any = response.data
+    if (this.config.debug) {
+      this.debug('<- %s %s HTTP %d in %dms body=%s', method, path, response.status, Date.now() - startedAt, stringifyForLog(body))
+    }
     if (response.status !== 200 || typeof body !== 'object' || body === null) {
       const text = typeof body === 'string' ? body.trim().slice(0, 200) : ''
       throw new PymchatError('HTTP ' + response.status + (text ? '：' + text : ''), undefined, path)
     }
     if (body.code !== 200) {
       const error = new PymchatError(String(body.message || '未知错误'), body.code, path)
+      if (this.config.debug) this.debug('!! %s %s API code=%s message=%s', method, path, body.code, body.message || '')
       if (body.code === 401 && options.auth !== false && !retried && this.canLogin) {
+        if (this.config.debug) this.debug('401 登录态失效，自动重新登录并重试 %s %s', method, path)
         await this.relogin(usedToken)
         return this.request<T>(method, path, options, true)
       }
